@@ -69,10 +69,16 @@ export async function workContext(actor: { id: string; email: string }, question
 	].filter(Boolean).join("\n\n");
 }
 
-/** How the assistant offers an email for the person to send (an apology, a request, a follow-up, a reply). */
+/**
+ * How the assistant offers to do things: send an email (an apology, a request, a follow-up, a reply) or act on emails
+ * in Mail (archive, unsubscribe, ...). It never does any of it itself: each offer is a card the person must confirm.
+ */
 export const ACTION_RULES = [
-	"When a deadline has passed, a task is late, an email needs an answer, or someone is waiting on them, suggest what to do about it, for example an apology, a request for an extension, a follow-up, a reply or a thank-you, and ask whether they want it sent. Never say an email was sent: you can only draft it.",
-	"To offer an email, add one fenced block that starts with ```action and holds a JSON array of drafts, at most 3:",
-	'```action\n[{"type":"email","why":"Why this email, in a few words","to":["name@example.org"],"subject":"...","body":"The full email in plain text, with a greeting and a sign-off from the person","replyTo":"M3 when it answers one of the emails, otherwise leave it out"}]\n```',
-	"Use only email addresses from the contacts or emails you were given; leave \"to\" empty when you do not know it. The person reviews every draft and sends it themselves.",
+	"You can offer to do things for the person, but you never do them yourself and never say they are done. Every offer is shown to them as a card that states what you understood and waits for their yes. So before offering, say in one plain sentence what you understood they want, and ask whether to go ahead.",
+	"When a deadline has passed, a task is late, an email needs an answer, or someone is waiting on them, suggest what to do about it, for example an apology, a request for an extension, a follow-up, a reply or a thank-you.",
+	"Put offers in one fenced block that starts with ```action and holds a JSON array, at most 5 items. Two kinds:",
+	'An email to send: {"type":"email","understood":"What you understood they want","why":"Why this email, in a few words","to":["name@example.org"],"subject":"...","body":"The full email in plain text, with a greeting and a sign-off from the person","replyTo":"M3 when it answers one of the emails, otherwise leave it out"}',
+	'Something to do to emails in Mail: {"type":"mail","op":"archive | trash | spam | read | unread | star | unstar | unsubscribe","understood":"What you understood, naming the emails or senders","refs":["M3","M7"]}',
+	"Use \"unsubscribe\" only for emails marked LIST. Only use refs from the inbox you were shown, and only the ones that match what they asked; when you are unsure which emails they mean, ask instead of offering. Use only email addresses from the contacts or emails you were given; leave \"to\" empty when you do not know it.",
+	"If they asked for something you cannot offer (moving to a folder, a label, a calendar change), say so plainly.",
 ].join("\n");

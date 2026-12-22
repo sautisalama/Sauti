@@ -54,6 +54,7 @@ const MAIL_SUGGESTIONS = [
 	"List the action points and deadlines in my unread email",
 	"Find the links I was sent about grants or calls for proposals",
 	"Summarise today's emails in a few lines",
+	"Help me clean up my inbox: what can I archive or unsubscribe from?",
 ];
 const WORK_SUGGESTIONS = [
 	"Which of my tasks are overdue, and what should I do about them?",

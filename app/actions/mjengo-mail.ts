@@ -588,6 +588,56 @@ async function actOnMessages_(accountId: string, mailbox: string, uids: number[]
   });
 }
 
+/* ------------------------------------------------------------ Unsubscribe */
+
+export interface UnsubscribeResult { done: boolean; how: 'one-click' | 'email' | 'link' | 'none'; url?: string; from: string }
+
+/** A public https address that is safe to call from the server (no local or private hosts). */
+function publicHttps(u: string): URL | null {
+  try {
+    const url = new URL(u);
+    if (url.protocol !== 'https:') return null;
+    const h = url.hostname.toLowerCase();
+    if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal') || /^\d+\.\d+\.\d+\.\d+$/.test(h) || h.includes(':')) return null;
+    return url;
+  } catch { return null; }
+}
+
+/**
+ * Leaves the mailing list a message came from, using its List-Unsubscribe header: the one-click POST when the sender
+ * supports it (RFC 8058), otherwise an unsubscribe email from this mailbox, otherwise the sender's page for the person
+ * to open themselves.
+ */
+async function unsubscribe_(accountId: string, mailbox: string, uid: number): Promise<UnsubscribeResult> {
+  const actor = await requireModule('mail', 'write');
+  const acct = await loadAccount(accountId, actor.id);
+  const source = await fetchSource(acct, mailbox, uid);
+  const head = source.subarray(0, Math.min(source.length, 64_000)).toString('utf8').split(/\r?\n\r?\n/)[0].replace(/\r?\n[ \t]+/g, ' ');
+  const header = (name: string) => new RegExp(`^${name}:\\s*(.+)$`, 'im').exec(head)?.[1]?.trim() ?? '';
+  const from = header('From').replace(/^.*<([^>]+)>.*$/, '$1') || 'the sender';
+  const targets = [...header('List-Unsubscribe').matchAll(/<([^>]+)>/g)].map((m) => m[1].trim());
+  const web = targets.map(publicHttps).find(Boolean) ?? null;
+  const mailto = targets.find((t) => /^mailto:/i.test(t));
+
+  if (web && /List-Unsubscribe=One-Click/i.test(header('List-Unsubscribe-Post'))) {
+    const r = await fetch(web, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'List-Unsubscribe=One-Click', redirect: 'manual', signal: AbortSignal.timeout(12_000) }).catch(() => null);
+    if (r && r.status < 400) return { done: true, how: 'one-click', from };
+  }
+  if (mailto) {
+    const m = /^mailto:([^?]+)(?:\?(.*))?$/i.exec(mailto);
+    const to = m ? decodeURIComponent(m[1]) : '';
+    if (emailOk(to)) {
+      const q = new URLSearchParams(m?.[2] ?? '');
+      const transport = await transporter(acct);
+      await transport.sendMail({ from: acct.email, to, subject: q.get('subject') || 'unsubscribe', text: q.get('body') || 'Please unsubscribe me from this list.' });
+      return { done: true, how: 'email', from };
+    }
+  }
+  if (web) return { done: false, how: 'link', url: web.toString(), from };
+  return { done: false, how: 'none', from };
+}
+export const unsubscribe = guard(unsubscribe_);
+
 /* ------------------------------------------------------------------- Send */
 
 export interface SendInput {

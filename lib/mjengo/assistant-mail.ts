@@ -3,19 +3,19 @@ import { getMessageDetails, listAccounts, listMessages, type MessageRow } from "
 import { sortMessage } from "@/lib/mail/sort";
 
 /** A message the assistant was shown, by the short reference it uses in its answer (M1, M2, ...). */
-export interface MailRef { accountId: string; account: string; mailbox: string; uid: number; from: string; address: string; subject: string; date: string | null; unread: boolean; messageId: string | null }
+export interface MailRef { accountId: string; account: string; mailbox: string; uid: number; from: string; address: string; subject: string; date: string | null; unread: boolean; messageId: string | null; /** Sent by a mailing list (can be unsubscribed from). */ bulk: boolean }
 
 /** A card the assistant returns about one email, once filled in with where that email lives. */
 export interface MailCard extends Partial<MailRef> { ref: string; summary?: string; actions?: string[]; links?: { label?: string; url: string }[]; due?: string | null; priority?: "high" | "normal" | "low" }
 
-const MAIL_WORDS = /\b(e-?mails?|mails?|inbox|unread|messages?|replied|reply|respond|wrote|sent me|action (points?|items?)|follow[- ]?ups?|newsletters?|invoices?|receipts?|attachments?|links? (in|from))\b/i;
+const MAIL_WORDS = /\b(e-?mails?|mails?|inbox|unread|messages?|replied|reply|respond|wrote|sent me|action (points?|items?)|follow[- ]?ups?|newsletters?|invoices?|receipts?|attachments?|links? (in|from)|archive\w*|unsubscribe\w*|spam|junk|trash|star\w*|mark\w* (as |them |it )?(un)?read|clean ?up|declutter)\b/i;
 
 /** True when a question is about the person's email, so the inbox is read for it. */
 export function asksAboutMail(text: string, history: { role: string; content: string }[] = []): boolean {
 	if (MAIL_WORDS.test(text)) return true;
 	// A follow-up ("and the second one?") to a turn that used the inbox keeps using it.
 	const lastAnswer = [...history].reverse().find((m) => m.role === "assistant");
-	return !!lastAnswer && lastAnswer.content.includes("```mail");
+	return !!lastAnswer && (lastAnswer.content.includes("```mail") || lastAnswer.content.includes('"type":"mail"') || lastAnswer.content.includes('"replyRef"'));
 }
 
 const STOP = new Set("the a an and or of to in on for from with my me i is are was were what which who any all about have has did do does this that these those email emails mail mails inbox message messages show list tell give find please can you there their them it its be by at as".split(" "));
@@ -64,7 +64,7 @@ export async function mailContext(question: string, { inboxSize = 60, bodies = 1
 
 	const refs: Record<string, MailRef> = {};
 	rows.forEach(({ acc, m }, i) => {
-		refs[`M${i + 1}`] = { accountId: acc.id, account: acc.label || acc.email, mailbox: m.mailbox, uid: m.uid, from: m.from.name || m.from.address, address: m.from.address, subject: m.subject || "(no subject)", date: m.date, unread: !m.seen, messageId: m.messageId };
+		refs[`M${i + 1}`] = { accountId: acc.id, account: acc.label || acc.email, mailbox: m.mailbox, uid: m.uid, from: m.from.name || m.from.address, address: m.from.address, subject: m.subject || "(no subject)", date: m.date, unread: !m.seen, messageId: m.messageId, bulk: !!m.bulk };
 	});
 
 	// The messages worth reading in full: those that match the question's words, then unread mail from people, then the newest.
@@ -90,7 +90,7 @@ export async function mailContext(question: string, { inboxSize = 60, bodies = 1
 		}
 	}));
 
-	const list = Object.entries(refs).map(([k, r]) => `${k} | ${r.date?.slice(0, 16).replace("T", " ") ?? "no date"} | ${r.unread ? "UNREAD" : "read"} | ${r.account} | from ${r.from} <${r.address}> | ${r.subject}`).join("\n");
+	const list = Object.entries(refs).map(([k, r]) => `${k} | ${r.date?.slice(0, 16).replace("T", " ") ?? "no date"} | ${r.unread ? "UNREAD" : "read"}${r.bulk ? " | LIST" : ""} | ${r.account} | from ${r.from} <${r.address}> | ${r.subject}`).join("\n");
 	const full = chosen.filter((c) => detail.has(c.ref)).map((c) => {
 		const d = detail.get(c.ref)!;
 		return `### ${c.ref}: ${refs[c.ref].subject}\nFrom ${refs[c.ref].from} <${refs[c.ref].address}>, ${refs[c.ref].date ?? ""}\n${d.text}${d.links.length ? `\nLinks:\n${d.links.map((l) => `- ${l.label}: ${l.url}`).join("\n")}` : ""}`;
@@ -130,28 +130,46 @@ export function fillMailCards(answer: string, refs: Record<string, MailRef>): st
 }
 
 /** An email the assistant drafted for the person to send, once tied to the email it answers (if any). */
-export interface ActionDraft { type: "email"; why?: string; to: string[]; subject: string; body: string; accountId?: string; inReplyTo?: string | null; replyRef?: string }
+export interface ActionDraft { type: "email"; why?: string; understood?: string; to: string[]; subject: string; body: string; accountId?: string; inReplyTo?: string | null; replyRef?: string }
 
-/** Checks the drafts in an answer's ```action blocks and ties replies to the mailbox and message they answer. */
+/** Something to do to emails in Mail, waiting for the person to say yes. */
+export const MAIL_OPS = ["archive", "trash", "spam", "read", "unread", "star", "unstar", "unsubscribe"] as const;
+export type MailOp = (typeof MAIL_OPS)[number];
+export interface MailOpAction { type: "mail"; op: MailOp; understood?: string; items: (Pick<MailRef, "accountId" | "mailbox" | "uid" | "from" | "subject"> & { ref: string })[] }
+
+/**
+ * Checks the actions in an answer's ```action blocks: drafts are tied to the email they answer, and mail actions
+ * (archive, unsubscribe, ...) keep only emails the assistant was really shown, with where each one lives.
+ */
 export function fillActions(answer: string, refs: Record<string, MailRef>): string {
 	return answer.replace(/```action\s*\n([\s\S]*?)```/g, (whole, json: string) => {
 		try {
-			const list = JSON.parse(json) as Partial<ActionDraft & { replyTo: string }>[];
+			const list = JSON.parse(json) as Record<string, unknown>[];
 			if (!Array.isArray(list)) return whole;
 			const ok = (e: unknown): e is string => typeof e === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
-			const drafts: ActionDraft[] = list.filter((d) => d && typeof d.body === "string").slice(0, 3).map((d) => {
-				const r = typeof d.replyTo === "string" ? refs[d.replyTo] : undefined;
-				const to = (Array.isArray(d.to) ? d.to : []).filter(ok).slice(0, 10);
-				return {
-					type: "email",
-					why: typeof d.why === "string" ? d.why : undefined,
-					to: to.length ? to : r ? [r.address] : [],
-					subject: typeof d.subject === "string" ? d.subject : r ? `Re: ${r.subject}` : "",
-					body: d.body as string,
-					...(r ? { accountId: r.accountId, inReplyTo: r.messageId, replyRef: d.replyTo } : {}),
-				};
-			});
-			return drafts.length ? "```action\n" + JSON.stringify(drafts) + "\n```" : "";
+			const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+			const out: (ActionDraft | MailOpAction)[] = [];
+			for (const d of list.slice(0, 5)) {
+				if (!d || typeof d !== "object") continue;
+				if (d.type === "mail" && MAIL_OPS.includes(d.op as MailOp)) {
+					const items = (Array.isArray(d.refs) ? d.refs : []).filter((r): r is string => typeof r === "string" && !!refs[r]).slice(0, 50)
+						.map((r) => ({ ref: r, accountId: refs[r].accountId, mailbox: refs[r].mailbox, uid: refs[r].uid, from: refs[r].from, subject: refs[r].subject }));
+					if (items.length) out.push({ type: "mail", op: d.op as MailOp, understood: text(d.understood), items });
+				} else if (typeof d.body === "string") {
+					const r = typeof d.replyTo === "string" ? refs[d.replyTo] : undefined;
+					const to = (Array.isArray(d.to) ? d.to : []).filter(ok).slice(0, 10);
+					out.push({
+						type: "email",
+						why: text(d.why),
+						understood: text(d.understood),
+						to: to.length ? to : r ? [r.address] : [],
+						subject: typeof d.subject === "string" ? d.subject : r ? `Re: ${r.subject}` : "",
+						body: d.body,
+						...(r ? { accountId: r.accountId, inReplyTo: r.messageId, replyRef: d.replyTo as string } : {}),
+					});
+				}
+			}
+			return out.length ? "```action\n" + JSON.stringify(out) + "\n```" : "";
 		} catch {
 			return whole;
 		}
