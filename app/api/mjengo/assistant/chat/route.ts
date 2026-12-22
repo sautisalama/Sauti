@@ -6,9 +6,12 @@ import { decryptField, encryptField } from "@/lib/security/crypto";
 import { NO_DASH_RULE, stripDashes } from "@/lib/plain-text";
 import { readableFile, readableFolder } from "@/lib/mjengo/files-text";
 import { entityBrief } from "@/lib/mjengo/entity-brief";
+import { isUncapped } from "@/lib/mjengo/ai-limits";
+import { asksAboutMail, fillActions, fillMailCards, mailContext, type MailRef } from "@/lib/mjengo/assistant-mail";
+import { ACTION_RULES, workContext } from "@/lib/mjengo/assistant-work";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 const FREE_TOKENS = Number(process.env.MJENGO_AI_FREE_TOKENS ?? 500);
 const SHARED_MODEL = process.env.OPENROUTER_MODEL ?? "qwen/qwen3.7-flash";
@@ -30,7 +33,7 @@ export async function POST(request: Request) {
 	const actor = await getActor();
 	if (!actor?.isAdmin) return new Response(line({ t: "error", message: "Please sign in again." }), { status: 401 });
 
-	let body: { threadId?: string | null; message?: string; mode?: "chat" | "image"; designSystemId?: string | null; fileIds?: string[]; folderIds?: string[] };
+	let body: { threadId?: string | null; message?: string; mode?: "chat" | "image"; designSystemId?: string | null; fileIds?: string[]; folderIds?: string[]; useMail?: boolean };
 	try { body = await request.json(); } catch { return new Response(line({ t: "error", message: "Bad request." }), { status: 400 }); }
 	const text = (body.message ?? "").trim().slice(0, 6000);
 	if (!text) return new Response(line({ t: "error", message: "Write a message first." }), { status: 400 });
@@ -39,6 +42,8 @@ export async function POST(request: Request) {
 	const db = looseAdmin();
 	const { data: st } = await db.from("mjengo_ai_settings").select("provider, api_key_enc, refresh_token_enc, token_expires_at, chatgpt_client_id, model, free_tokens_used").eq("owner_id", actor.id).maybeSingle();
 	const used = st?.free_tokens_used ?? 0;
+	// A few accounts are never capped on the team key (lib/mjengo/ai-limits.ts).
+	const uncapped = isUncapped(actor.email);
 
 	let key: Key | null = null;
 	if (st?.api_key_enc && st.provider) {
@@ -64,8 +69,8 @@ export async function POST(request: Request) {
 		if (k) key = { provider: st.provider as Provider, key: k, model: st.model, shared: false };
 	}
 	if (!key) {
-		if (mode === "image") return new Response(line({ t: "limit", reason: "image" }), { status: 402 });
-		if (!process.env.OPENROUTER_API_KEY || used >= FREE_TOKENS) return new Response(line({ t: "limit", reason: "tokens" }), { status: 402 });
+		if (mode === "image" && !uncapped) return new Response(line({ t: "limit", reason: "image" }), { status: 402 });
+		if (!process.env.OPENROUTER_API_KEY || (!uncapped && used >= FREE_TOKENS)) return new Response(line({ t: "limit", reason: "tokens" }), { status: 402 });
 		key = { provider: "openrouter", key: process.env.OPENROUTER_API_KEY, model: SHARED_MODEL, shared: true };
 	}
 
@@ -121,6 +126,15 @@ export async function POST(request: Request) {
 		? `${attached.map((f) => `Attached file "${f.name}":\n${f.text || "(the contents could not be read)"}`).join("\n\n")}${folders.map((d) => `\n\nAttached folder "${d.folder}" (${d.files.length} of ${d.total} readable files):\n${d.files.map((f) => `- "${f.name}":\n${f.text || "(the contents could not be read)"}`).join("\n\n")}`).join("")}\n\n${text}`
 		: text;
 
+	// Questions about email read the person's own connected mailboxes for this turn.
+	let mail: { prompt: string; refs: Record<string, MailRef> } | null = null;
+	// Questions about tasks, deadlines or an organisation read the person's work the same way.
+	const [mailCtx, work] = await Promise.all([
+		mode === "chat" && (body.useMail || asksAboutMail(text, history)) ? mailContext(text).catch(() => ({ prompt: "The person's mailboxes could not be read just now. Say so.", refs: {} })) : null,
+		mode === "chat" ? workContext({ id: actor.id, email: actor.email }, text, history).catch(() => "") : "",
+	]);
+	mail = mailCtx;
+
 	await db.from("mjengo_ai_messages").insert({ thread_id: threadId, role: "user", content: text, file_ids: [...attached.map((f) => f.id), ...folders.flatMap((d) => d.files.map((f) => f.id))] });
 	await db.from("mjengo_ai_threads").update({ status: "running", error: null }).eq("id", threadId);
 
@@ -132,7 +146,7 @@ export async function POST(request: Request) {
 			const finish = async (assistantText: string, tokens: number, assetId?: string | null) => {
 				await db.from("mjengo_ai_messages").insert({ thread_id: threadId, role: "assistant", content: assistantText, asset_id: assetId ?? null, tokens });
 				await db.from("mjengo_ai_threads").update({ updated_at: new Date().toISOString(), status: "idle", error: null }).eq("id", threadId);
-				if (key!.shared) await db.from("mjengo_ai_settings").upsert({ owner_id: actor.id, free_tokens_used: used + tokens, updated_at: new Date().toISOString() }, { onConflict: "owner_id" });
+				if (key!.shared && !uncapped) await db.from("mjengo_ai_settings").upsert({ owner_id: actor.id, free_tokens_used: used + tokens, updated_at: new Date().toISOString() }, { onConflict: "owner_id" });
 			};
 			try {
 				send({ t: "thread", id: threadId });
@@ -155,10 +169,13 @@ export async function POST(request: Request) {
 					NO_DASH_RULE,
 					brandText ? `The organisation's brand. Follow it for anything written, laid out or designed, including letterheads:\n${brandText}` : "",
 					design,
+					mail?.prompt ?? "",
+					work,
+					mail || work ? ACTION_RULES : "",
 					about ? `This chat is about one opportunity. Use what follows when answering, say when something is not in it rather than guessing, and help the person decide whether and how to apply.\n\n${about}` : "",
 				].filter(Boolean).join("\n\n");
 				const remaining = Math.max(0, FREE_TOKENS - used);
-				const maxTokens = key!.shared ? Math.max(1, remaining) : 2000;
+				const maxTokens = uncapped ? 6000 : key!.shared ? Math.max(1, remaining) : mail || work ? 3000 : 2000;
 				const messages = [{ role: "system", content: system }, ...history, { role: "user", content: withFiles }];
 
 				const url = key!.provider === "openrouter" ? "https://openrouter.ai/api/v1/chat/completions" : "https://api.openai.com/v1/chat/completions";
@@ -203,8 +220,14 @@ export async function POST(request: Request) {
 					}
 				}
 				const tokens = usage || estimate(text) + estimate(out);
-				await finish(stripDashes(out), tokens);
-				send({ t: "done", tokens, usedFree: key!.shared ? used + tokens : undefined, hitLimit: key!.shared && used + tokens >= FREE_TOKENS });
+				let answer = stripDashes(out);
+				// The email cards get where each email lives, so they can open it; the client swaps in this final text.
+				if (answer.includes("```mail") || answer.includes("```action")) {
+					answer = fillActions(fillMailCards(answer, mail?.refs ?? {}), mail?.refs ?? {});
+					send({ t: "replace", text: answer });
+				}
+				await finish(answer, tokens);
+				send({ t: "done", tokens, usedFree: key!.shared && !uncapped ? used + tokens : undefined, hitLimit: key!.shared && !uncapped && used + tokens >= FREE_TOKENS });
 			} catch (e) {
 				const message = e instanceof Error ? e.message : "Something went wrong.";
 				await db.from("mjengo_ai_threads").update({ status: "failed", error: message.slice(0, 300) }).eq("id", threadId);

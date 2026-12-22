@@ -1,5 +1,7 @@
 'use server';
 
+import { isUncapped } from '@/lib/mjengo/ai-limits';
+
 import { looseAdmin } from '@/lib/loose-db';
 import { guard } from '@/lib/action-result';
 import { requireAdminActor } from '@/lib/access/super-admin';
@@ -12,7 +14,7 @@ const FREE_TOKENS = Number(process.env.MJENGO_AI_FREE_TOKENS ?? 500);
 
 export interface ThreadRow { id: string; title: string; design_system_id: string | null; updated_at: string; status: 'idle' | 'running' | 'failed'; error: string | null }
 export interface ChatMessage { id: string; role: 'user' | 'assistant'; content: string; asset_id: string | null; created_at: string }
-export interface AiSettings { provider: 'openrouter' | 'openai' | 'chatgpt' | null; chatgptAvailable: boolean; hasKey: boolean; model: string | null; freeLimit: number; freeUsed: number; sharedAvailable: boolean }
+export interface AiSettings { provider: 'openrouter' | 'openai' | 'chatgpt' | null; chatgptAvailable: boolean; hasKey: boolean; model: string | null; freeLimit: number; freeUsed: number; sharedAvailable: boolean; /** Never capped on the team key. */ unlimited: boolean }
 export interface DesignSystem { id: string; name: string; description: string | null; colors: string[]; fonts: string | null; voice: string | null; notes: string | null }
 export interface AssetRow { id: string; name: string; prompt: string | null; mime: string | null; kind: string; created_at: string; url: string | null; design_system_id: string | null }
 
@@ -72,6 +74,7 @@ async function getSettings_(): Promise<AiSettings> {
     freeLimit: FREE_TOKENS,
     freeUsed: data?.free_tokens_used ?? 0,
     sharedAvailable: !!process.env.OPENROUTER_API_KEY,
+    unlimited: isUncapped(a.email),
   };
 }
 

@@ -164,11 +164,14 @@ export function MailApp() {
 		if (sig) setSignature(sig);
 	}, []);
 	
-	// Opened from the contact book: /mail?to=someone@example.org
+	// Opened from the contact book (/mail?to=someone@example.org), or from a draft the assistant wrote (&subject=..&body=..).
 	useEffect(() => {
-		const to = new URLSearchParams(window.location.search).get("to");
+		const q = new URLSearchParams(window.location.search);
+		const to = q.get("to");
 		if (!to) return;
-		setCompose({ to: [to] });
+		const body = q.get("body");
+		const esc = (x: string) => x.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
+		setCompose({ to: to.split(",").map((x) => x.trim()).filter(Boolean), subject: q.get("subject") ?? undefined, html: body ? body.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`).join("") : undefined });
 		window.history.replaceState(null, "", window.location.pathname);
 	}, []);
 	// Opened from a contact tag: /mail?tag=partners writes to everyone with that tag.

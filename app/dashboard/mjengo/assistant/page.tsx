@@ -5,7 +5,7 @@ import { VaultPicker } from "../_components/VaultPicker";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import logo from "@/public/logo-small.png";
-import { AlertCircle, ArrowUp, Check, FileText, ImageIcon, KeyRound, Loader2, MessageSquarePlus, MoreHorizontal, Paperclip, Palette, PanelLeft, Pencil, Plus, RotateCw, Sparkles, Trash2, X } from "lucide-react";
+import { AlertCircle, ArrowUp, Check, FileText, ImageIcon, KeyRound, Loader2, Mail, MessageSquarePlus, MoreHorizontal, Paperclip, Palette, PanelLeft, Pencil, Plus, RotateCw, Sparkles, Trash2, X } from "lucide-react";
 import { putToSignedUrl } from "@/lib/client/upload";
 import { prepareUpload, registerUpload, searchFiles } from "../vault/api";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,7 @@ import { unwrap } from "@/lib/action-result";
 import { cn } from "@/lib/utils";
 import * as raw from "@/app/actions/mjengo-ai";
 import type { AiSettings, ChatMessage, DesignSystem, ThreadRow } from "@/app/actions/mjengo-ai";
-import { Markdown } from "../_components/Markdown";
+import { AssistantReply } from "./_components/AssistantReply";
 import { MjengoLoader } from "../_components/MjengoLoader";
 import { PostThis } from "../_components/PostThis";
 
@@ -49,6 +49,16 @@ const SUGGESTIONS = [
 	"Write a LinkedIn post announcing our new partnership",
 	"Turn these notes into a clear project plan",
 ];
+const MAIL_SUGGESTIONS = [
+	"What emails need my reply this week?",
+	"List the action points and deadlines in my unread email",
+	"Find the links I was sent about grants or calls for proposals",
+	"Summarise today's emails in a few lines",
+];
+const WORK_SUGGESTIONS = [
+	"Which of my tasks are overdue, and what should I do about them?",
+	"Which deadlines have passed or are due this week?",
+];
 
 export default function AssistantPage() {
 	const { toast } = useToast();
@@ -58,6 +68,8 @@ export default function AssistantPage() {
 	const [input, setInput] = useState("");
 	const [sending, setSending] = useState(false);
 	const [mode, setMode] = useState<"chat" | "image">("chat");
+	// Read the person's connected mailboxes for every message (questions that mention email always do).
+	const [useMail, setUseMail] = useState(false);
 	const [settings, setSettings] = useState<AiSettings | null>(null);
 	const [designs, setDesigns] = useState<DesignSystem[]>([]);
 	const [designId, setDesignId] = useState<string | null>(null);
@@ -169,7 +181,7 @@ export default function AssistantPage() {
 				method: "POST",
 				signal: ctl.signal,
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ threadId: active, message: text, mode, designSystemId: designId, fileIds: attached.filter((a) => a.kind !== "folder").map((a) => a.id), folderIds: attached.filter((a) => a.kind === "folder").map((a) => a.id) }),
+				body: JSON.stringify({ threadId: active, message: text, mode, useMail: useMail || MAIL_SUGGESTIONS.includes(text), designSystemId: designId, fileIds: attached.filter((a) => a.kind !== "folder").map((a) => a.id), folderIds: attached.filter((a) => a.kind === "folder").map((a) => a.id) }),
 			});
 			if (!res.body) throw new Error("No answer came back.");
 			const reader = res.body.getReader();
@@ -187,6 +199,7 @@ export default function AssistantPage() {
 					const ev = JSON.parse(l) as { t: string; id?: string; text?: string; url?: string; assetId?: string; message?: string; reason?: string; hitLimit?: boolean };
 					if (ev.t === "thread" && ev.id) { threadId = ev.id; setActive(ev.id); }
 					else if (ev.t === "delta") setMessages((m) => m.map((x) => (x.id === aid ? { ...x, content: x.content + (ev.text ?? "") } : x)));
+					else if (ev.t === "replace") setMessages((m) => m.map((x) => (x.id === aid ? { ...x, content: ev.text ?? x.content } : x)));
 					else if (ev.t === "image") { setMessages((m) => m.map((x) => (x.id === aid ? { ...x, image: ev.url ?? null, pending: false } : x))); if (ev.assetId) setPostFor({ id: ev.assetId, about: text }); }
 					else if (ev.t === "limit") {
 						setMessages((m) => m.filter((x) => x.id !== aid && x.id !== uid));
@@ -246,7 +259,7 @@ export default function AssistantPage() {
 					{settings.hasKey ? (
 						<button onClick={() => setConnect("manual")} className="flex w-full items-center gap-2 text-left"><KeyRound className="h-4 w-4" /> {settings.provider === "chatgpt" ? "Signed in with ChatGPT" : `Using your ${settings.provider === "openai" ? "OpenAI" : "OpenRouter"} key`}</button>
 					) : (
-						<button onClick={() => setConnect("manual")} className="flex w-full items-center gap-2 text-left hover:text-[#37352f]"><KeyRound className="h-4 w-4" /> {remaining > 0 ? `${remaining} free tokens left. Connect your own` : "Connect your own key"}</button>
+						<button onClick={() => setConnect("manual")} className="flex w-full items-center gap-2 text-left hover:text-[#37352f]"><KeyRound className="h-4 w-4" /> {settings.unlimited ? "Unlimited on the team key" : remaining > 0 ? `${remaining} free tokens left. Connect your own` : "Connect your own key"}</button>
 					)}
 				</div>
 			</aside>
@@ -280,12 +293,15 @@ export default function AssistantPage() {
 						<div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center px-4 text-center">
 							<Image src={logo} alt="" className="mb-4 h-12 w-auto" />
 							<h1 className="text-2xl font-semibold text-[#37352f]">How can I help today?</h1>
-							{!settings.hasKey && (
+							{!settings.hasKey && !settings.unlimited && (
 								<p className="mt-2 text-sm text-[#787774]">{remaining > 0 ? `You have ${remaining} free tokens. Connect your own key any time to keep going.` : "The free allowance is used. Connect your own key to keep chatting."}</p>
 							)}
 							<div className="mt-8 grid w-full gap-2 sm:grid-cols-2">
 								{SUGGESTIONS.map((s) => (
 									<button key={s} onClick={() => send(s)} className="rounded-2xl border border-black/10 px-4 py-3 text-left text-sm text-[#37352f] transition hover:bg-black/[0.03]">{s}</button>
+								))}
+								{[...WORK_SUGGESTIONS, ...MAIL_SUGGESTIONS].map((s) => (
+									<button key={s} onClick={() => send(s)} className="flex items-start gap-2 rounded-2xl border border-black/10 px-4 py-3 text-left text-sm text-[#37352f] transition hover:bg-black/[0.03]"><Mail className="mt-0.5 h-4 w-4 shrink-0 text-sauti-teal" />{s}</button>
 								))}
 							</div>
 						</div>
@@ -299,7 +315,7 @@ export default function AssistantPage() {
 										<span className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-black/10 bg-white"><Sparkles className="h-4 w-4 text-sauti-teal" /></span>
 										<div className="min-w-0 flex-1 text-[15px] leading-7 text-[#37352f]">
 											{m.image && <img src={m.image} alt="Generated" className="mb-2 max-h-[480px] rounded-2xl border border-black/10" />}
-											{m.content ? <Markdown text={m.content} /> : m.pending && !m.image ? <span className="inline-flex gap-1 pt-2"><i className="h-2 w-2 animate-bounce rounded-full bg-black/30" /><i className="h-2 w-2 animate-bounce rounded-full bg-black/30 [animation-delay:150ms]" /><i className="h-2 w-2 animate-bounce rounded-full bg-black/30 [animation-delay:300ms]" /></span> : null}
+											{m.content ? <AssistantReply text={m.content} /> : m.pending && !m.image ? <span className="inline-flex gap-1 pt-2"><i className="h-2 w-2 animate-bounce rounded-full bg-black/30" /><i className="h-2 w-2 animate-bounce rounded-full bg-black/30 [animation-delay:150ms]" /><i className="h-2 w-2 animate-bounce rounded-full bg-black/30 [animation-delay:300ms]" /></span> : null}
 										</div>
 									</div>
 								)
@@ -310,7 +326,7 @@ export default function AssistantPage() {
 
 				<div className="shrink-0 px-4 pb-4">
 					<div className="mx-auto w-full max-w-3xl">
-						{!settings.hasKey && remaining <= 0 && (
+						{!settings.hasKey && !settings.unlimited && remaining <= 0 && (
 							<div className="mb-2 flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
 								<KeyRound className="h-4 w-4 shrink-0" />
 								<span className="min-w-0 flex-1">The free allowance is used up. Connect your own key to keep chatting.</span>
@@ -336,7 +352,7 @@ export default function AssistantPage() {
 								onChange={(e) => setInput(e.target.value)}
 								onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
 								rows={1}
-								placeholder={mode === "image" ? "Describe the image to create" : "Message the assistant"}
+								placeholder={mode === "image" ? "Describe the image to create" : useMail ? "Ask about your email" : "Message the assistant"}
 								aria-label="Message"
 								className="max-h-48 min-h-[44px] resize-none border-0 bg-transparent px-3 py-2.5 text-[15px] shadow-none focus-visible:ring-0"
 							/>
@@ -359,6 +375,9 @@ export default function AssistantPage() {
 								<input ref={filePick} type="file" multiple accept=".pdf,.docx,.txt,.md,.csv,application/pdf" className="hidden" onChange={(e) => attachFiles(e.target.files)} />
 								<button type="button" onClick={() => setMode((m) => (m === "image" ? "chat" : "image"))} aria-pressed={mode === "image"} className={cn("flex h-8 items-center gap-1.5 rounded-full px-3 text-sm", mode === "image" ? "bg-sauti-teal-light text-sauti-teal" : "text-[#787774] hover:bg-black/5")}>
 									<ImageIcon className="h-4 w-4" /> Image
+								</button>
+								<button type="button" disabled={mode === "image"} onClick={() => setUseMail((v) => !v)} aria-pressed={useMail} title="Let the assistant read your connected mailboxes for this chat" className={cn("flex h-8 items-center gap-1.5 rounded-full px-3 text-sm disabled:opacity-40", useMail ? "bg-sauti-teal-light text-sauti-teal" : "text-[#787774] hover:bg-black/5")}>
+									<Mail className="h-4 w-4" /> Email
 								</button>
 								<span className="flex-1" />
 								{sending ? (
