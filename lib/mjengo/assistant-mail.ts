@@ -56,7 +56,7 @@ export async function mailContext(question: string, { inboxSize = 60, bodies = 1
 
 	const rows: { acc: (typeof accounts.data)[number]; m: MessageRow }[] = [];
 	await Promise.all(accounts.data.slice(0, 5).map(async (acc) => {
-		const r = await timeout(listMessages(acc.id, "INBOX", {}, 0, inboxSize), 15_000);
+		const r = await timeout(listMessages(acc.id, "INBOX", {}, 0, inboxSize), 12_000);
 		if (r?.ok) for (const m of r.data.items) rows.push({ acc, m });
 	}));
 	if (!rows.length) return { prompt: "The person's mailboxes could not be reached just now. Say so and suggest trying again in a moment.", refs: {} };
@@ -80,7 +80,7 @@ export async function mailContext(question: string, { inboxSize = 60, bodies = 1
 	const byAccount = new Map<string, typeof chosen>();
 	for (const c of chosen) byAccount.set(c.acc.id, [...(byAccount.get(c.acc.id) ?? []), c]);
 	await Promise.all([...byAccount].map(async ([accId, list]) => {
-		const r = await timeout(getMessageDetails(accId, "INBOX", list.map((c) => c.m.uid)), 20_000);
+		const r = await timeout(getMessageDetails(accId, "INBOX", list.map((c) => c.m.uid)), 12_000);
 		if (!r?.ok) return;
 		for (const d of r.data) {
 			const c = list.find((x) => x.m.uid === d.uid);

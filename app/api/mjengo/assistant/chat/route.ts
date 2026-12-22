@@ -11,7 +11,7 @@ import { asksAboutMail, fillActions, fillMailCards, mailContext, type MailRef } 
 import { ACTION_RULES, workContext } from "@/lib/mjengo/assistant-work";
 
 export const runtime = "nodejs";
-export const maxDuration = 120;
+export const maxDuration = 60;
 
 const FREE_TOKENS = Number(process.env.MJENGO_AI_FREE_TOKENS ?? 500);
 const SHARED_MODEL = process.env.OPENROUTER_MODEL ?? "qwen/qwen3.7-flash";
