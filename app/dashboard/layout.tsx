@@ -11,6 +11,7 @@ import { DeviceRegistration } from "./_components/DeviceRegistration";
 import { PushAndBadge } from "@/components/dashboard/PushAndBadge";
 import { AppWarmup, SwrOwner } from "@/components/dashboard/AppWarmup";
 import { SuiteTracker } from "@/components/dashboard/SuiteTracker";
+import { DesktopBrowser } from "@/components/desktop/DesktopBrowser";
 import { ExitPageButton } from "@/components/safety/ExitPageButton";
 
 
@@ -53,6 +54,8 @@ export default async function DashboardLayout({
 				<DeviceRegistration />
 				<PushAndBadge />
 				<SuiteTracker />
+				{/* The built-in browser; renders only inside the desktop app. */}
+				<DesktopBrowser />
 				{/* Survivors can leave in one tap or Shift x3; providers never need it. */}
 				{(user.user_type === "survivor" || (user as any).is_anonymous) && <ExitPageButton always />}
 				{/* Desktop Sidebar */}

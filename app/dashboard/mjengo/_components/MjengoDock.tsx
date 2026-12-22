@@ -2,13 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Bell, Calendar, GripVertical, Loader2, MessageCircle, Pin, PinOff, Sparkles, Video } from "lucide-react";
+import { Bell, Calendar, Globe, GripVertical, Loader2, MessageCircle, Pin, PinOff, Sparkles, Video } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useDashboardData } from "@/components/providers/DashboardDataProvider";
 import { cn } from "@/lib/utils";
 import { MeetChooser } from "./MeetChooser";
 import { SalamaPanel } from "./SalamaPanel";
 import { useSuiteNotifications } from "@/lib/client/suite-notifications";
+import { openInBrowser, useIsDesktop } from "@/components/desktop/DesktopBrowser";
 
 type Edge = "left" | "right" | "bottom";
 interface Place { edge: Edge; at: number }
@@ -33,6 +34,7 @@ export function MjengoDock() {
 	const [chooser, setChooser] = useState(false);
 	const [salama, setSalama] = useState(false);
 	const { unread } = useSuiteNotifications();
+	const desktop = useIsDesktop();
 	const moved = useRef(false);
 	const origin = useRef({ x: 0, y: 0 });
 	const sidebarW = mounted && dash?.isSidebarCollapsed ? 72 : 256;
@@ -127,9 +129,10 @@ export function MjengoDock() {
 					{!open && unread > 0 && <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-sauti-teal px-1 text-[10px] font-bold text-white">{unread > 9 ? "9+" : unread}</span>}
 				</button>
 
-				<div role="toolbar" aria-label="Quick actions" className={cn("flex gap-0.5 overflow-hidden transition-all duration-200", horizontal ? "flex-row items-center" : "flex-col items-center", open ? (horizontal ? "max-w-[380px] px-1 opacity-100" : "max-h-[330px] pb-1 opacity-100") : (horizontal ? "max-w-0 opacity-0" : "max-h-0 opacity-0"))}>
+				<div role="toolbar" aria-label="Quick actions" className={cn("flex gap-0.5 overflow-hidden transition-all duration-200", horizontal ? "flex-row items-center" : "flex-col items-center", open ? (horizontal ? "max-w-[430px] px-1 opacity-100" : "max-h-[380px] pb-1 opacity-100") : (horizontal ? "max-w-0 opacity-0" : "max-h-0 opacity-0"))}>
 					<Item label={pinned ? "Unpin" : "Pin open"} hint={pinned ? "Let it collapse when you move away" : "Keep it open while you work"} onClick={togglePin} side={side}>{pinned ? <PinOff className="h-[18px] w-[18px] text-sauti-teal" /> : <Pin className="h-[18px] w-[18px]" />}</Item>
 					<Item label="Salama" hint="Your team's AI member: ask about your own work" onClick={() => setSalama(true)} side={side}><Sparkles className="h-[18px] w-[18px] text-sauti-teal" /></Item>
+					{desktop && <Item label="Browser" hint="Web pages inside the app; you stay signed in (Ctrl+Shift+B)" onClick={() => openInBrowser()} side={side}><Globe className="h-[18px] w-[18px]" /></Item>}
 					<Item label="Chats" hint="Conversations in the suite" href="/dashboard/mjengo/chat" side={side}><MessageCircle className="h-[18px] w-[18px]" /></Item>
 					<Item label="Notifications" hint="What needs your attention" href="/dashboard/mjengo/notifications" side={side}>
 						<Bell className="h-[18px] w-[18px]" />

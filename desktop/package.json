@@ -1,0 +1,35 @@
+{
+	"name": "sauti-desktop",
+	"productName": "Sauti Salama",
+	"version": "0.1.0",
+	"private": true,
+	"description": "The Sauti Salama suite as a desktop app, with a built-in browser that keeps you signed in.",
+	"main": "dist/main.js",
+	"scripts": {
+		"build": "tsc -p .",
+		"start": "npm run build && electron .",
+		"dev": "npm run build && cross-env SAUTI_URL=http://localhost:3000 electron .",
+		"dist": "npm run build && electron-builder",
+		"dist:win": "npm run build && electron-builder --win",
+		"dist:mac": "npm run build && electron-builder --mac",
+		"dist:linux": "npm run build && electron-builder --linux",
+		"typecheck": "tsc -p . --noEmit"
+	},
+	"devDependencies": {
+		"@types/node": "^24.0.0",
+		"cross-env": "^10.0.0",
+		"electron": "^45.8.2",
+		"electron-builder": "^26.18.0",
+		"typescript": "^5.9.0"
+	},
+	"build": {
+		"appId": "org.sautisalama.desktop",
+		"productName": "Sauti Salama",
+		"directories": { "output": "release", "buildResources": "build" },
+		"files": ["dist/**/*", "package.json"],
+		"win": { "target": "nsis", "icon": "build/icon.png" },
+		"nsis": { "oneClick": true, "perMachine": false },
+		"mac": { "target": "dmg", "category": "public.app-category.productivity", "icon": "build/icon.png" },
+		"linux": { "target": "AppImage", "category": "Office", "icon": "build/icon.png" }
+	}
+}
