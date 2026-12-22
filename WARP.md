@@ -49,7 +49,7 @@ High-level architecture
     - appointments: scheduling endpoints.
     - auth/*: OAuth and email confirmation callbacks.
     - stream/*: Stream Chat token/reset endpoints.
-    - cron/daily-reminder: invoked by Vercel cron (see vercel.json).
+    - cron/escalate-stale-cases: invoked by Vercel cron (see vercel.json).
 - Authentication and session handling
   - utils/supabase/server.ts creates a server-side Supabase client bound to Next cookies. Helpers: getSession(), getUser() (profiles row fetch).
   - utils/supabase/client.ts creates a browser Supabase client for client components and hooks.
@@ -76,7 +76,7 @@ High-level architecture
   - tsconfig.json maps @/* to repo root.
   - components.json (shadcn) defines aliases: components -> @/components, ui -> @/components/ui, lib -> @/lib, utils -> @/lib/utils, hooks -> @/hooks.
 - Scheduling and PWA
-  - vercel.json schedules GET /api/cron/daily-reminder at 06:00 daily.
+  - vercel.json schedules GET /api/cron/escalate-stale-cases at 05:00 daily.
   - next.config.mjs wraps config with next-pwa; PWA disabled in development, registered in production with service worker in public/.
 
 Notes for agents

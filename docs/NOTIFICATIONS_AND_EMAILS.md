@@ -49,7 +49,7 @@ Currently, the system uses a fragmented approach:
 | **New Service Added**       | Email + In-App    | Admin          | ❌ Missing  | Medium   | "New service [Name] awaiting approval."                                    |
 | **Abuse Report Filed**      | Email             | Admin/NGO Team | ✅ Existing | Critical | Handled in `api/reports/route.ts` via Mailtrap.                            |
 | **New Blog/Event Added**    | Email + In-App    | Admin          | ❌ Missing  | Medium   | "New entry awaiting review." **Email must include a snapshot of content.** |
-| **System Alerts**           | Email             | Admin          | ✅ Existing | Low      | Daily Cron Job (`api/cron/daily-reminder`) exists.                         |
+| **System Alerts**           | Email             | Admin          | ✅ Existing | Low      | Daily reminder email removed 2026-12-22.                                    |
 
 ---
 

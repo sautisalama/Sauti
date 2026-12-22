@@ -225,8 +225,6 @@ const noAuth = await anon.request.post(`${BASE}/api/assistant`, { data: { messag
 check("AI endpoint rejects unauthenticated callers", noAuth.status() === 401);
 const noCron = await anon.request.get(`${BASE}/api/cron/escalate-stale-cases`);
 check("escalation cron rejects callers without the secret", noCron.status() === 401);
-const noCron2 = await anon.request.get(`${BASE}/api/cron/daily-reminder`);
-check("daily-reminder cron rejects callers without the secret", noCron2.status() === 401);
 const noSign = await anon.request.get(`${BASE}/api/audio/sign?url=${encodeURIComponent("https://x.supabase.co/storage/v1/object/public/report-audio/reports/1.webm")}`);
 check("audio signing requires sign-in", noSign.status() === 401);
 
