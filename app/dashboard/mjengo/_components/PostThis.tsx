@@ -1,5 +1,6 @@
 "use client";
 
+import { R, fresh } from "@/lib/client/resources";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, Loader2, Send, Sparkles } from "lucide-react";
@@ -34,7 +35,7 @@ export function PostThis({ assetId, about, open, onClose, extraLink }: { assetId
 		setChosen([]); setWhen(""); setCaption("");
 		unwrap(content.channelsState()).then(setState).catch(() => setState(null));
 		unwrap(content.listSocialTags()).then(setTags).catch(() => setTags([]));
-		unwrap(content.listPosts()).then((p) => setTaken(p.filter((x) => x.scheduled_for && x.status !== "cancelled").map((x) => new Date(x.scheduled_for as string)))).catch(() => setTaken([]));
+		fresh(R.posts).then((p) => setTaken(p.filter((x) => x.scheduled_for && x.status !== "cancelled").map((x) => new Date(x.scheduled_for as string)))).catch(() => setTaken([]));
 	}, [open]);
 	const times = chosen.length ? suggestTimes(chosen, taken, new Date(), 4) : [];
 	const toLocal = (iso: string) => { const d = new Date(iso); const p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };

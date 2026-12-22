@@ -12,6 +12,7 @@ import { unwrap } from "@/lib/action-result";
 import {
 	addDocumentRequirement, deleteDocument, getDocumentUrl, listDocuments, registerDocumentFile, type DocRow,
 } from "@/app/actions/mjengo";
+import { suiteRead } from "@/lib/client/suite-read";
 import { documentPreview } from "@/app/actions/mjengo-attach";
 import { safeFileName, uploadWithProgress } from "@/lib/client/upload";
 import { DeadlineChip, fmtBytes, hasFile, type Kind } from "./shared";
@@ -77,7 +78,8 @@ export function DocumentsPanel({ kind, entityId, entityName, onChange, defaultVi
 	const target = useRef<string | "extra" | null>(null);
 
 	const load = useCallback(async () => {
-		setDocs(await listDocuments({ kind, entityId }));
+		// A plain request, not an action: it must not wait behind autosaves on the same page.
+		setDocs(await suiteRead<Awaited<ReturnType<typeof listDocuments>>>("documents", [{ kind, entityId }]));
 	}, [kind, entityId]);
 	useEffect(() => {
 		load().catch(() => setDocs([]));

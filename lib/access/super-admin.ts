@@ -1,5 +1,5 @@
 import { cache } from 'react';
-import { createClient } from '@/utils/supabase/server';
+import { createClient, getAuthUser } from '@/utils/supabase/server';
 import { looseAdmin } from '@/lib/loose-db';
 
 /** These two can never be removed from the super-admin list, by anyone. Mirrors super_admins.is_protected. */
@@ -25,9 +25,9 @@ export interface SuperAdminRow {
 
 /** The signed-in person, or null. Email comes from the auth account (verified), never from a form. */
 export const getActor = cache(async function getActor(): Promise<Actor | null> {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getAuthUser();
   if (!user?.email) return null;
+  const supabase = await createClient();
   const { data: p } = await supabase.from('profiles').select('first_name, last_name, is_admin, is_banned').eq('id', user.id).maybeSingle();
   if (p?.is_banned) return null;
   return {

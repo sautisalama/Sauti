@@ -1,5 +1,6 @@
 "use client";
 
+import { R, fresh } from "@/lib/client/resources";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { addDays, endOfDay, format, isSameDay, startOfDay, startOfWeek } from "date-fns";
@@ -7,7 +8,7 @@ import { CalendarClock, CalendarDays, ChevronLeft, ChevronRight, Clapperboard, H
 import { unwrap } from "@/lib/action-result";
 import { cn } from "@/lib/utils";
 import { holidayOn } from "@/lib/mjengo/holidays-ke";
-import { createMeeting, listMeetings, meetHome, type MeetHomeItem, type MeetingRow } from "@/app/actions/mjengo-meet";
+import { createMeeting, meetHome, type MeetHomeItem, type MeetingRow } from "@/app/actions/mjengo-meet";
 import { LiveMeetings } from "./LiveMeetings";
 import { deleteRecording } from "@/app/actions/meet-recording";
 import { MeetChooser } from "@/app/dashboard/mjengo/_components/MeetChooser";
@@ -30,7 +31,7 @@ export function MeetHome({ isAdmin, isSuper = false }: { isAdmin: boolean; isSup
 
 	useEffect(() => {
 		if (!isAdmin) return;
-		unwrap(listMeetings()).then(setPast).catch(() => setPast([]));
+		fresh(R.meetings).then(setPast).catch(() => setPast([]));
 	}, [isAdmin]);
 
 	useEffect(() => {

@@ -1,12 +1,13 @@
 "use client";
 
+import { R, fresh } from "@/lib/client/resources";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-import { listAdmins, type AdminLite } from "@/app/actions/mjengo";
+import type { AdminLite } from "@/app/actions/mjengo";
 
 /** The admin team, fetched once per session and shared by every card that shows people. */
 let teamPromise: Promise<AdminLite[]> | null = null;
-const loadTeam = () => (teamPromise ??= listAdmins().catch(() => { teamPromise = null; return [] as AdminLite[]; }));
+const loadTeam = () => (teamPromise ??= fresh(R.admins).catch(() => { teamPromise = null; return [] as AdminLite[]; }));
 
 export function useTeam(): AdminLite[] {
 	const [team, setTeam] = useState<AdminLite[]>([]);

@@ -1,5 +1,6 @@
 import { getUser } from "@/utils/supabase/server";
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { EnhancedSidebar } from "@/components/navigation/EnhancedSidebar";
 import { EnhancedBottomNav } from "@/components/navigation/EnhancedBottomNav";
 import { DashboardContent } from "@/components/dashboard/DashboardContent";
@@ -26,7 +27,9 @@ export default async function DashboardLayout({
 		redirect("/signin");
 	}
 
-	const initialData = await fetchDashboardData();
+	// The suite never shows reports, matches or appointments: skip them there (filled in later if needed).
+	const path = (await headers()).get("x-ss-path") ?? "";
+	const initialData = await fetchDashboardData({ light: path.startsWith("/dashboard/mjengo") });
 
 	// Fallback data if full aggregation fails but we have a base user
 	const fallbackData: any = {

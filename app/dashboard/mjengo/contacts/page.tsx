@@ -9,7 +9,7 @@ import Link from "next/link";
 import { Building2, Globe, Loader2, Lock, Mail, MoreVertical, Pencil, Phone, Plus, Search, Share2, Tag, Trash2, Upload, UserRound } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { RecipientField } from "../mail/_components/RecipientField";
-import { listAdmins, type AdminLite } from "@/app/actions/mjengo";
+import type { AdminLite } from "@/app/actions/mjengo";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -362,7 +362,7 @@ function ContactShareDialog({ contact, onClose }: { contact: ContactRow | null; 
 	}, [contact, toast]);
 	useEffect(() => {
 		setView(null); setAdding("");
-		if (contact) { void refresh(); listAdmins().then(setTeam).catch(() => setTeam([])); }
+		if (contact) { void refresh(); fresh(R.admins).then(setTeam).catch(() => setTeam([])); }
 	}, [contact, refresh]);
 
 	const run = async (fn: () => Promise<unknown>) => {

@@ -17,7 +17,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { clearOpportunityInbox } from "@/app/actions/mjengo-nav";
-import { deleteEntity, listAdmins, listEntities, saveEntity, type AdminLite, type EntityRow } from "@/app/actions/mjengo";
+import { deleteEntity, saveEntity, type AdminLite, type EntityRow } from "@/app/actions/mjengo";
 import { cn } from "@/lib/utils";
 import { unwrap } from "@/lib/action-result";
 import { invalidate } from "@/lib/client/swr";
@@ -195,7 +195,7 @@ export function EntityWorkspace({ kind, pageId }: { kind: Kind; pageId?: string 
 		const [list, people] = await Promise.all([fresh(R.entities(kind)), fresh(R.admins)]);
 		setRows(list as Row[]);
 		setAdmins(people);
-		if (kind === "project") setGrants(((await listEntities("grant")) as Row[]).map((g) => ({ id: g.id, title: g.title })));
+		if (kind === "project") setGrants(((await fresh(R.entities("grant"))) as Row[]).map((g) => ({ id: g.id, title: g.title })));
 	}, [kind]);
 	useEffect(() => {
 		load(true).catch((e) => toast({ title: "Could not load", description: e instanceof Error ? e.message : undefined, variant: "destructive" }));

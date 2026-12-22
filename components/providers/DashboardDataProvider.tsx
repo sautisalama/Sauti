@@ -1,6 +1,8 @@
 "use client";
 
-import React, { createContext, useContext, useMemo, useState, useCallback, useEffect } from "react";
+import React, { createContext, useContext, useMemo, useState, useCallback, useEffect, useRef } from "react";
+import { usePathname } from "next/navigation";
+import { fetchDashboardData } from "@/app/dashboard/_data/aggregate";
 import { Tables } from "@/types/db-schema";
 import { AppointmentWithDetails, MatchedServiceWithRelations, ReportWithRelations } from "@/app/dashboard/_types";
 
@@ -93,6 +95,21 @@ export function DashboardDataProvider({
       setData(initialData);
     }
   }, [initialData]);
+
+  // The suite loads a lighter set (no reports, matches or appointments). Moving on from it to a page that
+  // shows them, without a full reload, fills them in once.
+  const pathname = usePathname();
+  const filling = useRef(false);
+  const triedOn = useRef<string | null>(null); // one try per page, so a failure never loops
+  useEffect(() => {
+    if (!data || data.preloaded || filling.current || !pathname || pathname.startsWith("/dashboard/mjengo") || triedOn.current === pathname) return;
+    filling.current = true;
+    triedOn.current = pathname;
+    fetchDashboardData()
+      .then((full) => { if (full) setData((prev) => (prev ? { ...prev, ...full } : prev)); })
+      .catch(() => undefined)
+      .finally(() => { filling.current = false; });
+  }, [pathname, data]);
 
   const setUnreadChatCount = useCallback((n: number) => {
     setData((prev) => {

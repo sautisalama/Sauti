@@ -1,5 +1,6 @@
 "use client";
 
+import { R, fresh } from "@/lib/client/resources";
 import { ManageAccess } from "./ManageAccess";
 import { SHARE_EMAIL_UI } from "@/lib/client/flags";
 import { useCallback, useEffect, useState } from "react";
@@ -13,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { RecipientField } from "../mail/_components/RecipientField";
 import { EntityReminders } from "@/components/mjengo/EntityReminders";
 import {
-	deleteAssignment, getEntityAccess, listAdmins, listAssignments, saveAssignment, setEntityAccess, setEntityControls,
+	deleteAssignment, getEntityAccess, listAssignments, saveAssignment, setEntityAccess, setEntityControls,
 	type AdminLite, type AssignmentRow, type EntityAccess,
 } from "@/app/actions/mjengo";
 import type { Kind } from "./shared";
@@ -42,7 +43,7 @@ export function EntityAccessPanel({ kind, id }: { kind: Kind; id: string }) {
 	const refresh = useCallback(async () => {
 		try { setView(await getEntityAccess(kind, id)); } catch { setView(null); }
 	}, [kind, id]);
-	useEffect(() => { void refresh(); listAdmins().then(setTeam).catch(() => setTeam([])); }, [refresh]);
+	useEffect(() => { void refresh(); fresh(R.admins).then(setTeam).catch(() => setTeam([])); }, [refresh]);
 
 	const run = async (fn: () => Promise<unknown>) => {
 		setBusy(true);

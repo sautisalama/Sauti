@@ -4,9 +4,14 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 export async function updateSession(request: NextRequest) {
-	let supabaseResponse = NextResponse.next({
-		request,
-	});
+	// The page path goes along to the server components (the dashboard layout loads only what that page uses).
+	// Whatever a client sends in this header is replaced; it only steers preloading, never access.
+	const forward = () => {
+		const headers = new Headers(request.headers);
+		headers.set("x-ss-path", request.nextUrl.pathname);
+		return NextResponse.next({ request: { headers } });
+	};
+	let supabaseResponse = forward();
 
 	const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
 	const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
@@ -29,9 +34,7 @@ export async function updateSession(request: NextRequest) {
 					cookiesToSet.forEach(({ name, value, options }) =>
 						request.cookies.set(name, value)
 					);
-					supabaseResponse = NextResponse.next({
-						request,
-					});
+					supabaseResponse = forward();
 					cookiesToSet.forEach(({ name, value, options }) =>
 						supabaseResponse.cookies.set(name, value, options)
 					);
@@ -110,8 +113,14 @@ export async function updateSession(request: NextRequest) {
 		return NextResponse.redirect(url);
 	}
 
+	// The profile (device check, admin landing) only matters for dashboard pages and the pages that redirect
+	// a signed-in person. API calls and the public site skip it, and so do link prefetches: the dashboard layout
+	// checks the device again when the page is actually opened.
+	const isPrefetch = request.headers.has("next-router-prefetch") || request.headers.get("purpose") === "prefetch";
+	const needsProfile = !isPrefetch && (path.startsWith("/dashboard") || path === "/" || path.startsWith("/signin") || path.startsWith("/signup"));
+
 	// Handle authentication and device authorization
-	if (user) {
+	if (user && needsProfile) {
 		// Verify device authorization
 		const { data: profile } = await supabase
 			.from("profiles")

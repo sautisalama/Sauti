@@ -29,7 +29,12 @@ export type AggregatedDashboardData = {
 	};
 };
 
-export async function fetchDashboardData(): Promise<AggregatedDashboardData | null> {
+/**
+ * What the dashboard shows on first paint. `light` (the Mjengo suite) skips reports, matches, appointments
+ * and services, which the suite never shows; `preloaded: false` then tells the dashboard to fetch them when
+ * the person moves on to a page that does (see DashboardDataProvider).
+ */
+export async function fetchDashboardData({ light = false }: { light?: boolean } = {}): Promise<AggregatedDashboardData | null> {
 	try {
 		const profile = await getUser();
 		if (!profile) {
@@ -39,18 +44,12 @@ export async function fetchDashboardData(): Promise<AggregatedDashboardData | nu
 
 		const supabase = await createClient();
 
-		console.log(
-			"Fetching dashboard data for user:",
-			profile.id,
-			"type:",
-			profile.user_type
-		);
-
 		const userId = profile.id;
 		const userType = profile.user_type ?? null;
 
-		const isPro = userType === "professional" || userType === "ngo";
+		const isPro = !light && (userType === "professional" || userType === "ngo");
 
+		// One read of this person's services serves the list, the matches and the case count.
 		const supportServicesPromise = isPro
 			? supabase
 					.from("support_services")
@@ -60,19 +59,16 @@ export async function fetchDashboardData(): Promise<AggregatedDashboardData | nu
 					.then(({ data }) => (data as Tables<"support_services">[]) || [])
 			: Promise.resolve([] as Tables<"support_services">[]);
 
-		const reportsPromise = fetchUserReports(userId).catch(
-			() => [] as ReportWithRelations[]
-		);
+		const reportsPromise = light
+			? Promise.resolve([] as ReportWithRelations[])
+			: fetchUserReports(userId).catch(() => [] as ReportWithRelations[]);
+		const serviceIdsPromise = supportServicesPromise.then((list) => list.map((s) => s.id));
 
 		const matchedServicesPromise = (async (): Promise<
 			MatchedServiceWithRelations[]
 		> => {
 			if (!isPro) return [] as MatchedServiceWithRelations[];
-			const { data: services } = await supabase
-				.from("support_services")
-				.select("id")
-				.eq("user_id", userId);
-			const ids = (services || []).map((s: any) => s.id);
+			const ids = await serviceIdsPromise;
 
             let query = supabase.from("matched_services").select(`
                 *,
@@ -106,6 +102,7 @@ export async function fetchDashboardData(): Promise<AggregatedDashboardData | nu
 		})();
 
 		const appointmentsPromise = (async (): Promise<AppointmentWithDetails[]> => {
+			if (light) return [];
 			let query = supabase.from("appointments").select(
 				`
       *,
@@ -130,11 +127,7 @@ export async function fetchDashboardData(): Promise<AggregatedDashboardData | nu
 
 		const casesCountPromise = (async (): Promise<number> => {
 			if (!isPro) return 0;
-			const { data: services } = await supabase
-				.from("support_services")
-				.select("id")
-				.eq("user_id", userId);
-			const ids = (services || []).map((s: any) => s.id);
+			const ids = await serviceIdsPromise;
 
             let query = supabase.from("matched_services").select("id", { count: "exact", head: true });
             
@@ -148,27 +141,21 @@ export async function fetchDashboardData(): Promise<AggregatedDashboardData | nu
 			return count || 0;
 		})();
 
+		// The profile already carries these; no second read.
 		const verificationPromise = (async () => {
 			try {
-				const { data } = await supabase
-					.from("profiles")
-					.select(
-						"verification_status, last_verification_check, accreditation_files_metadata"
-					)
-					.eq("id", userId)
-					.single();
-				const metadata = data?.accreditation_files_metadata;
+				const metadata = profile.accreditation_files_metadata;
 				const docs = metadata
 					? Array.isArray(metadata)
 						? metadata
-						: typeof metadata === 'string'
+						: typeof metadata === "string"
 							? JSON.parse(metadata)
 							: metadata
 					: [];
 				return {
-					overallStatus: data?.verification_status || "pending",
-					lastChecked: data?.last_verification_check || null,
-					documentsCount: (docs || []).length,
+					overallStatus: profile.verification_status || "pending",
+					lastChecked: profile.last_verification_check || null,
+					documentsCount: (Array.isArray(docs) ? docs : []).length,
 				};
 			} catch {
 				return { overallStatus: "pending", lastChecked: null, documentsCount: 0 };
@@ -182,6 +169,10 @@ export async function fetchDashboardData(): Promise<AggregatedDashboardData | nu
 			appointments,
 			casesCount,
 			verification,
+			{ data: calendarConn },
+			// Unread chat messages, so the nav badges are right on first paint (and after every refresh),
+			// not only once the chat page has been opened.
+			{ data: unreadRows },
 		] = await Promise.all([
 			supportServicesPromise,
 			reportsPromise,
@@ -189,14 +180,10 @@ export async function fetchDashboardData(): Promise<AggregatedDashboardData | nu
 			appointmentsPromise,
 			casesCountPromise,
 			verificationPromise,
+			supabase.rpc("get_calendar_connection"),
+			supabase.rpc("unread_chat_counts"),
 		]);
-
-		const { data: calendarConn } = await supabase.rpc("get_calendar_connection");
 		const calendarConnected = !!(Array.isArray(calendarConn) ? calendarConn[0] : calendarConn)?.connected;
-
-		// Unread chat messages, so the nav badges are right on first paint (and after every refresh),
-		// not only once the chat page has been opened.
-		const { data: unreadRows } = await supabase.rpc("unread_chat_counts");
 		const unreadChatCount = (unreadRows ?? []).reduce((n, r) => n + Number(r.unread), 0);
 
 		const result = {
@@ -210,7 +197,7 @@ export async function fetchDashboardData(): Promise<AggregatedDashboardData | nu
 			casesCount: casesCount || 0,
 			unreadChatCount,
 			calendarConnected,
-			preloaded: true,
+			preloaded: !light,
 			verification,
 		};
 

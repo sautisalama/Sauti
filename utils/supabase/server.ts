@@ -1,6 +1,7 @@
 import { Database, Tables } from "@/types/db-schema";
 import { createServerClient } from "@supabase/ssr";
 import { cookies, headers } from "next/headers";
+import { cache } from "react";
 import { registerDevice, type TrackedDevice } from "@/lib/user-settings";
 import type { Json } from "@/types/db-schema";
 import { Session } from "@supabase/supabase-js";
@@ -55,14 +56,22 @@ export async function getSession(): Promise<Session | null> {
 	}
 }
 
-export async function getUser(): Promise<Tables<"profiles"> | null> {
+/**
+ * The signed-in auth account, checked with Supabase's auth server once per request. Layouts, pages and
+ * actions that each need it share this one answer instead of asking again (each ask is a network trip).
+ */
+export const getAuthUser = cache(async () => {
+	const supabase = await createClient();
+	const { data, error } = await supabase.auth.getUser();
+	return error ? null : data.user;
+});
+
+/** The signed-in person's profile, once per request (see getAuthUser). */
+export const getUser = cache(async function getUser(): Promise<Tables<"profiles"> | null> {
 	const supabase = await createClient();
 	try {
-		const {
-			data: { user },
-			error: userError,
-		} = await supabase.auth.getUser();
-		if (userError || !user?.id) return null;
+		const user = await getAuthUser();
+		if (!user?.id) return null;
 
 		// First try to get existing profile
 		const { data, error } = await supabase
@@ -155,4 +164,4 @@ export async function getUser(): Promise<Tables<"profiles"> | null> {
 		console.error("Failed to get user profile:", error);
 		return null;
 	}
-}
+});
