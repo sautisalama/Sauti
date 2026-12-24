@@ -55,12 +55,24 @@ export async function mailContext(question: string, { inboxSize = 60, bodies = 1
 	if (accounts.data.length === 0) return { prompt: "The person has not connected a mailbox to Sauti yet. If they ask about their email, tell them to add one in Mail first.", refs: {} };
 
 	const rows: { acc: (typeof accounts.data)[number]; m: MessageRow }[] = [];
+	const failed: string[] = [];
 	await Promise.all(accounts.data.slice(0, 5).map(async (acc) => {
-		const r = await timeout(listMessages(acc.id, "INBOX", {}, 0, inboxSize), 12_000);
-		if (r?.ok) for (const m of r.data.items) rows.push({ acc, m });
+		// Like the Mail app: a cold connection to the mail server can be slow, and a dropped one is tried once more.
+		let why = "";
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const r = await timeout(listMessages(acc.id, "INBOX", {}, 0, inboxSize), 20_000);
+			if (r?.ok) {
+				for (const m of r.data.items) if (m && m.from) rows.push({ acc, m });
+				return;
+			}
+			why = r ? r.error : "the mail server took too long to answer";
+			if (!r || /renewed|rejected the sign-in|Reconnect/i.test(why)) break; // a timeout or a sign-in problem: retrying will not help in time
+		}
+		console.error("[assistant] could not read", acc.email, why);
+		failed.push(`${acc.email}: ${why.replace(/\.$/, "").slice(0, 160)}`);
 	}));
-	if (!rows.length) return { prompt: "The person's mailboxes could not be reached just now. Say so and suggest trying again in a moment.", refs: {} };
-	rows.sort((a, b) => (b.m.date ?? "").localeCompare(a.m.date ?? ""));
+	if (!rows.length) return { prompt: `None of the person's mailboxes could be read just now. Tell them which ones and the reason, in plain words, and suggest opening Mail to reconnect if the reason is about signing in, or trying again in a moment otherwise:\n${failed.map((f) => `- ${f}`).join("\n")}`, refs: {} };
+	rows.sort((a, b) => String(b.m.date ?? "").localeCompare(String(a.m.date ?? "")));
 
 	const refs: Record<string, MailRef> = {};
 	rows.forEach(({ acc, m }, i) => {
@@ -80,14 +92,16 @@ export async function mailContext(question: string, { inboxSize = 60, bodies = 1
 	const byAccount = new Map<string, typeof chosen>();
 	for (const c of chosen) byAccount.set(c.acc.id, [...(byAccount.get(c.acc.id) ?? []), c]);
 	await Promise.all([...byAccount].map(async ([accId, list]) => {
-		const r = await timeout(getMessageDetails(accId, "INBOX", list.map((c) => c.m.uid)), 12_000);
+		const r = await timeout(getMessageDetails(accId, "INBOX", list.map((c) => c.m.uid)), 15_000);
 		if (!r?.ok) return;
+		try {
 		for (const d of r.data) {
 			const c = list.find((x) => x.m.uid === d.uid);
 			if (!c) continue;
 			const body = (d.text?.trim() || htmlText(d.html ?? "")).replace(/\n{3,}/g, "\n\n");
 			detail.set(c.ref, { text: body.slice(0, 1800), links: linksOf(d.html, d.text ?? "") });
 		}
+		} catch (e) { console.error("[assistant] could not read message text", e); }
 	}));
 
 	const list = Object.entries(refs).map(([k, r]) => `${k} | ${r.date?.slice(0, 16).replace("T", " ") ?? "no date"} | ${r.unread ? "UNREAD" : "read"}${r.bulk ? " | LIST" : ""} | ${r.account} | from ${r.from} <${r.address}> | ${r.subject}`).join("\n");
@@ -97,7 +111,7 @@ export async function mailContext(question: string, { inboxSize = 60, bodies = 1
 	}).join("\n\n");
 
 	const prompt = [
-		`You can read this person's email. Today is ${new Date().toISOString().slice(0, 10)}. Below are the latest ${rows.length} messages across their ${accounts.data.length} connected mailbox(es), newest first, each with a reference (M1, M2, ...), and then the full text of the ones that best match the question. Answer only from these emails, and say plainly when something is not in them. Never invent an email, a sender, a date or a link.`,
+		`You can read this person's email. Today is ${new Date().toISOString().slice(0, 10)}. Below are the latest ${rows.length} messages across their ${accounts.data.length} connected mailbox(es), newest first, each with a reference (M1, M2, ...), and then the full text of the ones that best match the question. ${failed.length ? `These mailboxes could not be read just now, so say so if it matters: ${failed.join("; ")}. ` : ""}Answer only from these emails, and say plainly when something is not in them. Never invent an email, a sender, a date or a link.`,
 		"When the answer is about particular emails, first write a short plain answer, then add one fenced block that starts with ```mail and holds a JSON array, one object per email, most important first, at most 8:",
 		'```mail\n[{"ref":"M3","summary":"One sentence on what it says","actions":["What the person needs to do, as a short instruction"],"links":[{"label":"What the link is","url":"https://..."}],"due":"2026-12-24 or null","priority":"high | normal | low"}]\n```',
 		"Use only refs and links that appear below. Leave actions or links empty when there are none. Do not repeat the block's contents as a list in the text.",

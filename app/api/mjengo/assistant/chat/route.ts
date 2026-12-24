@@ -130,7 +130,7 @@ export async function POST(request: Request) {
 	let mail: { prompt: string; refs: Record<string, MailRef> } | null = null;
 	// Questions about tasks, deadlines or an organisation read the person's work the same way.
 	const [mailCtx, work] = await Promise.all([
-		mode === "chat" && (body.useMail || asksAboutMail(text, history)) ? mailContext(text).catch(() => ({ prompt: "The person's mailboxes could not be read just now. Say so.", refs: {} })) : null,
+		mode === "chat" && (body.useMail || asksAboutMail(text, history)) ? mailContext(text).catch((e) => { console.error("[assistant] mail context failed", e); return { prompt: `Reading the person's email failed with this error: ${e instanceof Error ? e.message : String(e)}. Tell them plainly that their email could not be read and quote the reason.`, refs: {} }; }) : null,
 		mode === "chat" ? workContext({ id: actor.id, email: actor.email }, text, history).catch(() => "") : "",
 	]);
 	mail = mailCtx;
