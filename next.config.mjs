@@ -46,6 +46,9 @@ const nextConfig = {
 		removeConsole: process.env.NODE_ENV !== "development", // Remove console.log in production
 	},
 	turbopack: {},
+	// Vercel's 8 GB build machine runs out of memory in the type check after compiling. Types are checked in the
+	// GitHub workflow before anything is sent to Vercel, so a type error still stops the deploy.
+	typescript: { ignoreBuildErrors: !!process.env.VERCEL },
 	// Native/Node-only mail libraries are loaded at runtime, not bundled.
 	serverExternalPackages: ["imapflow", "nodemailer", "mailparser", "@napi-rs/canvas"],
 	// Mail attachments travel through server actions.
