@@ -1,1 +1,2 @@
-desktop/
+# Only the Electron app at the repo root. A bare "desktop/" also matched components/desktop/ and broke the web build.
+/desktop/
